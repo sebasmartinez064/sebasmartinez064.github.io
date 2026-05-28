@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visor 360 Georreferenciado | Control de Obra Vial</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        onerror="this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>window.L || document.write('<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"><\/script>')</script>
+
+  <!-- Three.js para visor 360 -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>window.THREE || document.write('<script src="https://unpkg.com/three@0.160.0/build/three.min.js"><\/script>')</script>
+
+  <!-- EXIF GPS reader / writer -->
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+  <script>window.exifr || document.write('<script src="https://unpkg.com/exifr/dist/lite.umd.js"><\/script>')</script>
+  <script src="https://cdn.jsdelivr.net/npm/piexifjs@1.0.6/piexif.min.js"></script>
+  <script>window.piexif || document.write('<script src="https://unpkg.com/piexifjs@1.0.6/piexif.min.js"><\/script>')</script>
+
+  <!-- KML / KMZ support -->
+  <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+  <script>window.toGeoJSON || document.write('<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"><\/script>')</script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script>window.JSZip || document.write('<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"><\/script>')</script>
+
+  <!-- DXF parser -->
+  <script src="https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.min.js"></script>
+  <script>window.DxfParser || document.write('<script src="https://unpkg.com/dxf-parser@1.1.2/dist/dxf-parser.min.js"><\/script>')</script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="logo" onclick="toggleAboutModal()" title="Acerca de Visor 360"><span>360</span><div class="logo-pulse"></div></div>
+        <div>
+          <h1>Visor 360 <span class="brand-accent">Georreferenciado</span></h1>
+          <span class="brand-sub">Control, seguimiento y evidencia de avance de obra vial</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn-header" onclick="fitAll()"><span class="btn-icon">&#9678;</span> Ajustar vista</button>
+        <button class="btn-header" onclick="exportGeoJSON()"><span class="btn-icon">&#8681;</span> Exportar GeoJSON</button>
+        <button class="btn-header" onclick="exportPdfDirect()"><span class="btn-icon">&#128196;</span> PDF Informe</button>
+        <button class="btn-header" onclick="toggleElevationProfile()"><span class="btn-icon">&#9650;</span> Elevación</button>
+        <button class="btn-header session-btn" onclick="saveSession()"><span class="btn-icon">&#128190;</span> Guardar sesión</button>
+        <label class="btn-header session-btn" for="loadSessionInput"><span class="btn-icon">&#128194;</span> Cargar sesión</label>
+        <input id="loadSessionInput" type="file" accept=".v360session,.json" style="display:none" />
+        <input id="sessionFolderInput" type="file" accept="image/jpeg,image/jpg,image/png" webkitdirectory multiple style="display:none" />
+        <button class="btn-header danger" onclick="clearProject()"><span class="btn-icon">&#10005;</span> Limpiar</button>
+      </div>
+    </header>
+
+    <aside>
+      <section class="card card-upload">
+        <div class="card-header">
+          <div class="card-icon">&#9883;</div>
+          <h2>Cargar información</h2>
+        </div>
+        <div class="upload-grid">
+          <label class="file-label primary" for="photoInput"><span class="fl-icon">&#128247;</span> Seleccionar fotos 360</label>
+          <input id="photoInput" type="file" accept="image/jpeg,image/jpg,image/png" multiple />
+
+          <label class="file-label" for="folderInput"><span class="fl-icon">&#128193;</span> Seleccionar carpeta</label>
+          <input id="folderInput" type="file" accept="image/jpeg,image/jpg,image/png" webkitdirectory multiple />
+
+          <div class="upload-row-2">
+            <label class="file-label compact" for="kmlInput"><span class="fl-icon">&#127758;</span> KML / KMZ</label>
+            <input id="kmlInput" type="file" accept=".kml,.kmz" />
+
+            <label class="file-label compact" for="dxfInput"><span class="fl-icon">&#128208;</span> DXF</label>
+            <input id="dxfInput" type="file" accept=".dxf" />
+          </div>
+
+          <label class="file-label compact" for="xmlInput"><span class="fl-icon">&#128739;</span> XML Civil 3D / LandXML</label>
+          <input id="xmlInput" type="file" accept=".xml,.landxml" />
+        </div>
+        <p class="hint">Las fotos con GPS EXIF se ubican automáticamente. Sin GPS se asignan manualmente.</p>
+      </section>
+
+      <section class="card card-stats">
+        <div class="card-header">
+          <div class="card-icon">&#9776;</div>
+          <h2>Resumen</h2>
+        </div>
+        <div class="stats">
+          <div class="stat stat-accent"><b id="photoCount">0</b><span>Fotos</span></div>
+          <div class="stat stat-green"><b id="gpsCount">0</b><span>Con GPS</span></div>
+          <div class="stat stat-blue"><b id="layerCount">0</b><span>Capas</span></div>
+          <div class="stat stat-purple"><b id="selectedName">-</b><span>Activa</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="card-icon">&#128269;</div>
+          <h2>Buscar</h2>
+        </div>
+        <div class="search-row">
+          <input id="searchInput" type="text" placeholder="Nombre de foto, tramo, abscisa..." />
+          <button class="btn-search" onclick="renderPhotoList()">&#8594;</button>
+        </div>
+      </section>
+
+      <section class="card card-photos">
+        <div class="card-header">
+          <div class="card-icon">&#127748;</div>
+          <h2>Fotos georreferenciadas</h2>
+        </div>
+        <div id="photoList" class="photo-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="card-icon">&#128205;</div>
+          <h2>Coordenada manual</h2>
+        </div>
+        <div class="form-grid">
+          <input id="manualLat" type="text" placeholder="Latitud" />
+          <input id="manualLng" type="text" placeholder="Longitud" />
+        </div>
+        <div class="coord-actions">
+          <button onclick="assignManualCoord()">Asignar coordenada</button>
+          <button id="pickCoordBtn" onclick="togglePickCoordMode()">&#128205; Clic en mapa</button>
+          <button onclick="saveActivePhotoWithGps()">&#128190; Guardar JPG + GPS</button>
+          <button class="danger" onclick="deleteActivePhoto()">Eliminar foto</button>
+        </div>
+        <p class="hint">Lat: 10.4632 / Lng: -73.2532. Selecciona una foto y asigna ubicación.</p>
+      </section>
+
+      <footer class="sidebar-footer">
+        <span class="footer-credit">Desarrollado por <strong>César Rodríguez</strong></span>
+        <a class="footer-link" href="mailto:cesar.arg@outlook.com">cesar.arg@outlook.com</a>
+      </footer>
+    </aside>
+
+    <main id="mainSplit">
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="floating-tools">
+          <select id="baseMapSelect" onchange="changeBaseMap()">
+            <option value="osm">OpenStreetMap</option>
+            <option value="satellite">Satélite Esri</option>
+            <option value="googleSatellite" selected>Google Satélite</option>
+            <option value="topo">Topográfico</option>
+            <option value="dark">Oscuro</option>
+          </select>
+          <button onclick="togglePhotoLayer()">Fotos</button>
+          <button onclick="toggleImportedLayers()">Capas</button>
+          <button id="kmzImagesBtn" onclick="toggleKmzImages()">Img KMZ</button>
+          <button id="kmlLabelsBtn" onclick="toggleKmlLabels()">Etiquetas</button>
+          <button id="routeLineBtn" class="primary" onclick="toggleRouteLine()">Ruta</button>
+          <button id="headingUpBtn" onclick="toggleMapHeadingUp()">Rumbo arriba</button>
+          <select id="coordModeSelect" title="Alternar coordenadas originales y corregidas" disabled>
+            <option value="original">Coord. originales</option>
+            <option value="corrected">Coord. corregidas</option>
+          </select>
+          <button id="measureBtn" onclick="toggleMeasureMode()">&#128207; Medir</button>
+        </div>
+        <div class="map-calibration-tools" aria-label="Calibración de frente 360">
+          <button type="button" onclick="calibrateCurrentFront()" title="Usar la vista actual del 360 como frente de avance">
+            <span>&#9673;</span> Calibrar frente
+          </button>
+          <button type="button" onclick="resetOrientationCalibrations()" title="Restablecer todas las calibraciones de frente">
+            <span>&#8634;</span> Restablecer frente
+          </button>
+        </div>
+        <div class="legend"><span class="dot"></span> Foto 360 &nbsp; <span class="dot dot-blue"></span> KML/KMZ/DXF</div>
+      </div>
+
+      <div id="splitter" class="splitter" title="Arrastra para redimensionar"><div class="splitter-handle"></div></div>
+
+      <div class="viewer-wrap">
+        <div id="viewer"></div>
+        <div id="viewerEmpty" class="viewer-empty">
+          <div class="viewer-empty-content">
+            <div class="empty-icon">&#127758;</div>
+            <h3>Selecciona una foto para iniciar la inspección 360</h3>
+            <p>Revisa evidencia visual, ubicación en planta y trazabilidad del avance de obra.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <div id="aboutModal" class="about-backdrop" style="display:none">
+    <div class="about-dialog">
+      <button class="about-close" onclick="toggleAboutModal()">&times;</button>
+      <div class="about-logo-big"><span>360</span></div>
+      <h2>Visor 360 <span class="brand-accent">Georreferenciado</span></h2>
+      <p class="about-desc">Control, seguimiento y evidencia de avance de obra vial.</p>
+      <div class="about-divider"></div>
+      <p class="about-author">Desarrollado por</p>
+      <p class="about-name">César Rodríguez</p>
+      <a class="about-email" href="mailto:cesar.arg@outlook.com">cesar.arg@outlook.com</a>
+      <div class="about-divider"></div>
+      <p class="about-version">v1.0 &middot; 2025</p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
